@@ -51,9 +51,11 @@ async function withDatabase(exercise) {
 async function checkCrud(base) {
   const title = 'Test Autograder Task';
   assert.equal((await request(base, '/tasks', 'POST', { title: '  ' })).status, 400);
-  const create = await request(base, '/tasks', 'POST', { title });
+  assert.equal((await request(base, '/tasks', 'POST', { title, priority: 'urgent' })).status, 400);
+  const create = await request(base, '/tasks', 'POST', { title, priority: 'low' });
   assert.equal(create.status, 201, 'POST should return HTTP 201');
-  const { id } = await create.json();
+  const { id, priority } = await create.json();
+  assert.equal(priority, 'low');
   assert.ok(id, 'POST should return a task ID');
 
   const get = await request(base, '/tasks');
@@ -63,9 +65,15 @@ async function checkCrud(base) {
   assert.ok(tasks.some(task => task.id === id && task.title === title), 'Created task should appear in GET response');
 
   assert.equal((await request(base, '/tasks/' + id, 'PATCH', { status: 'unknown' })).status, 400);
-  const update = await request(base, '/tasks/' + id, 'PATCH', { status: 'done' });
+  const update = await request(base, '/tasks/' + id, 'PATCH', { status: 'done', priority: 'high' });
   assert.equal(update.status, 200);
-  assert.equal((await update.json()).status, 'done');
+  const updated = await update.json();
+  assert.equal(updated.status, 'done');
+  assert.equal(updated.priority, 'high');
+  assert.equal((await request(base, '/tasks/' + id, 'PATCH', { status: 'todo', priority: null })).status, 400);
+  const saved = (await (await request(base, '/tasks')).json()).find(task => task.id === id);
+  assert.equal(saved.status, 'done');
+  assert.equal(saved.priority, 'high');
   const removed = await request(base, '/tasks/' + id, 'DELETE');
   assert.equal(removed.status, 204);
   assert.equal(await removed.text(), '');
@@ -79,7 +87,9 @@ test('MongoDB API validates requests and supports task CRUD', { timeout: 20000 }
   await runServer(app, async base => {
     const response = await request(base, '/tasks', 'POST', { title: 'Persist across server restart' });
     assert.equal(response.status, 201);
-    ({ id } = await response.json());
+    const created = await response.json();
+    assert.equal(created.priority, 'normal');
+    ({ id } = created);
   });
   assert.equal((await Task.findById(id))?.title, 'Persist across server restart');
   await runServer(app, async base => {
