@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -8,7 +9,19 @@ import { handleError } from './middleware/handleError.js';
 const app = express();
 app.use(express.json({ limit: '16kb' }));
 app.get('/api/health', (req, res) => res.json({ ok: true }));
-app.use('/api/tasks', tasks);
+function requireLabToken(req, res, next) {
+  const token = process.env.TASKFLOW_API_TOKEN;
+  if (!token) return next();
+
+  const expected = Buffer.from('Bearer ' + token);
+  const supplied = Buffer.from(req.get('authorization') || '');
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.set('WWW-Authenticate', 'Bearer').status(401).json({ error: 'Lab token required.' });
+  }
+  next();
+}
+
+app.use('/api/tasks', requireLabToken, tasks);
 app.use(handleError);
 
 export default app;
